@@ -53,7 +53,7 @@ export default function SignupPage() {
 
       setToast({ message: 'Account ready! Redirecting to dashboard...', type: 'success' });
       setTimeout(() => {
-        router.push('/dashboard/v3');
+        router.push('/dashboard/chat/inbox');
       }, 600);
     }
   };
@@ -85,7 +85,7 @@ export default function SignupPage() {
       document.cookie = 'amira_demo_user=true; path=/; max-age=2592000';
     }
     setTimeout(() => {
-      router.push('/dashboard/v3');
+      router.push('/dashboard/chat/inbox');
     }, 600);
   };
 

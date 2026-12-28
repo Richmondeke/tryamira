@@ -58,7 +58,7 @@ export default function LoginPage() {
     } else {
       setToast({ message: 'Login successful! Redirecting...', type: 'success' });
       setTimeout(() => {
-        router.push('/dashboard/v3');
+        router.push('/dashboard/chat/inbox');
       }, 500);
     }
   };
@@ -90,7 +90,7 @@ export default function LoginPage() {
       document.cookie = 'amira_demo_user=true; path=/; max-age=2592000';
     }
     setTimeout(() => {
-      router.push('/dashboard/v3');
+      router.push('/dashboard/chat/inbox');
     }, 600);
   };
 

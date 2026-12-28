@@ -19,7 +19,28 @@ const V2_NAV_ITEMS = [
   { name: 'Settings',       href: '/dashboard/settings',    iconName: 'gear-outline' },
 ];
 
-const V3_NAV_CATEGORIES = [
+// What a property agency needs day to day. Everything else is kept for admins.
+const REAL_ESTATE_NAV = [
+  {
+    name: 'Leads',
+    items: [
+      { name: 'Inbox', href: '/dashboard/chat/inbox', iconName: 'message-square-outline' },
+      { name: 'Viewings', href: '/dashboard/viewings', iconName: 'calendar-outline' },
+      { name: 'Listings', href: '/dashboard/listings', iconName: 'home-outline' },
+    ]
+  },
+  {
+    name: 'Setup',
+    items: [
+      { name: 'Test Chat', href: '/dashboard/test-chat', iconName: 'zap-outline' },
+      { name: 'Agency & WhatsApp', href: '/dashboard/whatsapp-setup', iconName: 'link-alt-outline' },
+      { name: 'Billing', href: '/dashboard/v3/billing', iconName: 'credit-card-outline' },
+      { name: 'Settings', href: '/dashboard/v3/settings', iconName: 'gear-outline' },
+    ]
+  },
+];
+
+const V3_NAV_CATEGORIES: { name: string; items: { name: string; href: string; iconName: string; badge?: string }[] }[] = [
   {
     name: 'Home',
     items: [
@@ -73,13 +94,16 @@ const V3_NAV_CATEGORIES = [
 export function Sidebar({ closeMobileMenu }: { closeMobileMenu?: () => void }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { profile } = useUserProfile();
+  const { profile, isAdmin } = useUserProfile();
+  const nav: typeof V3_NAV_CATEGORIES = isAdmin
+    ? [...REAL_ESTATE_NAV, ...V3_NAV_CATEGORIES.map(c => ({ ...c, name: `Admin: ${c.name}` }))]
+    : REAL_ESTATE_NAV;
   const [theme, setTheme] = useState('light');
   const [focusUntil, setFocusUntil] = useState<string | null>(null);
   const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({});
 
   const toggleCategory = (catName: string) => {
-    setCollapsedCategories(prev => ({ ...prev, [catName]: !prev[catName] }));
+    setCollapsedCategories(prev => ({ ...prev, [catName]: !(prev[catName] ?? catName.startsWith('Admin')) }));
   };
 
   // Default to V3 OS sidebar experience across all dashboard routes unless explicitly on /dashboard/v2
@@ -156,7 +180,7 @@ export function Sidebar({ closeMobileMenu }: { closeMobileMenu?: () => void }) {
           padding: '0 1.25rem',
           borderBottom: isDark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid rgba(0, 0, 0, 0.06)'
         }}>
-          <Link href="/dashboard/v3" onClick={() => closeMobileMenu?.()} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', textDecoration: 'none' }}>
+          <Link href="/dashboard/chat/inbox" onClick={() => closeMobileMenu?.()} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', textDecoration: 'none' }}>
             <img src="/amira-logo.svg" alt="AMIRA" style={{ height: '24px', width: 'auto' }} />
           </Link>
         </div>
@@ -164,8 +188,8 @@ export function Sidebar({ closeMobileMenu }: { closeMobileMenu?: () => void }) {
         {/* Categorized Collapsible Navigation */}
         <nav style={{ flex: 1, overflowY: 'auto', padding: '0.85rem 0.65rem' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            {V3_NAV_CATEGORIES.map(cat => {
-              const isCollapsed = collapsedCategories[cat.name] || false;
+            {nav.map(cat => {
+              const isCollapsed = collapsedCategories[cat.name] ?? cat.name.startsWith('Admin');
               const hasActiveChild = cat.items.some(item => 
                 pathname === item.href || (item.href !== '/dashboard/v3' && pathname.startsWith(item.href))
               );
@@ -244,56 +268,6 @@ export function Sidebar({ closeMobileMenu }: { closeMobileMenu?: () => void }) {
             })}
           </div>
         </nav>
-
-        {/* Enterprise Plan Card Widget */}
-        <div style={{ padding: '0.75rem 0.85rem' }}>
-          <div style={{
-            backgroundColor: 'rgba(255, 255, 255, 0.08)',
-            border: '1px solid rgba(255, 255, 255, 0.18)',
-            borderRadius: '12px',
-            padding: '0.95rem',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '0.5rem'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span style={{ fontSize: '14px' }}>💎</span>
-              <span style={{ fontSize: '13px', fontWeight: 700, color: '#ffffff' }}>Enterprise Plan</span>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '11.5px', color: 'rgba(255, 255, 255, 0.85)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ color: '#10b981', fontWeight: 800 }}>✓</span> Unlimited Agents
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ color: '#10b981', fontWeight: 800 }}>✓</span> 10,000 mins / month
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ color: '#10b981', fontWeight: 800 }}>✓</span> 100+ Countries
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ color: '#10b981', fontWeight: 800 }}>✓</span> Priority Support
-              </div>
-            </div>
-
-            <Link
-              href="/dashboard/v3/billing"
-              style={{
-                marginTop: '0.25rem',
-                padding: '0.45rem',
-                borderRadius: '8px',
-                backgroundColor: '#10b981',
-                color: '#ffffff',
-                fontSize: '12px',
-                fontWeight: 700,
-                textAlign: 'center',
-                textDecoration: 'none'
-              }}
-            >
-              Manage Plan
-            </Link>
-          </div>
-        </div>
 
         {/* User Profile Footer Widget */}
         <div style={{ padding: '0.75rem', borderTop: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(0,0,0,0.05)' }}>

@@ -6,6 +6,9 @@ import { usePathname } from 'next/navigation';
 export default function ChatLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
+  // The inbox is the main screen now and uses the full space.
+  if (pathname.startsWith('/dashboard/chat/inbox')) return <>{children}</>;
+
   const tabs = [
     { name: 'Phone Calls', href: '/dashboard/chat/phone' },
     { name: 'Inbox', href: '/dashboard/chat/inbox' },

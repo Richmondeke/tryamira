@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 
 interface Message {
   id: string;
@@ -11,6 +12,7 @@ interface Message {
 }
 
 export default function AmiraChatWidget() {
+  const pathname = usePathname();
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([
     {
@@ -88,6 +90,9 @@ export default function AmiraChatWidget() {
       setIsLoading(false);
     }
   };
+
+  // On the dashboard the bubble covers the reply box.
+  if (pathname?.startsWith('/dashboard')) return null;
 
   return (
     <div style={{ position: 'fixed', bottom: '24px', right: '24px', zIndex: 999999, fontFamily: "'Satoshi', -apple-system, BlinkMacSystemFont, sans-serif" }}>

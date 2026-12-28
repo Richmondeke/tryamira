@@ -1,367 +1,151 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
-import Modal from '../../../../components/ui/Modal';
-import Toast from '../../../../components/ui/Toast';
-import { createClient } from '../../../../utils/supabase/client';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { createClient } from '@/utils/supabase/client';
+import { getInbox, getMessages, sendReply, setConversationStatus } from '@/app/actions/realestate';
+import { formatPrice } from '@/lib/realestate/qualify';
+import type { Qualification } from '@/lib/realestate/types';
+import css from '../../realestate.module.css';
 
-const MOCK_CONVERSATIONS = [
-  { id: 'mock-1', name: 'James Thornton', channel: 'Web Chat', status: 'AI Active', avatar: 'https://i.pravatar.cc/150?u=1', lastMessage: 'What are your office hours?', time: '2m ago', unread: 2 },
-  { id: 'mock-2', name: 'Priya Menon', channel: 'Phone', status: 'Manual', avatar: 'https://i.pravatar.cc/150?u=2', lastMessage: 'I need to reschedule my appointment.', time: '15m ago', unread: 0 },
-  { id: 'mock-3', name: 'Carlos Rivera', channel: 'WhatsApp', status: 'AI Active', avatar: 'https://i.pravatar.cc/150?u=3', lastMessage: 'Is there a free trial?', time: '1h ago', unread: 1 },
-  { id: 'mock-4', name: 'Amaka Osei', channel: 'Web Chat', status: 'Resolved', avatar: 'https://i.pravatar.cc/150?u=4', lastMessage: 'Thanks for your help!', time: '3h ago', unread: 0 },
-];
+type Conv = Extract<Awaited<ReturnType<typeof getInbox>>, { success: true }>['data'][number];
+type Msg = Extract<Awaited<ReturnType<typeof getMessages>>, { success: true }>['data'][number];
+const LABEL: Record<string, string> = { 'AI Active': 'Amira is replying', Manual: 'With an agent', Resolved: 'Closed' };
 
-const MOCK_MESSAGES: Record<string, any[]> = {
-  'mock-1': [
-    { id: 1, sender_type: 'lead', content: 'Hi, I saw your product online.', created_at: '' },
-    { id: 2, sender_type: 'ai', content: 'Hi James! Welcome to Amira. How can I help you today?', created_at: '' },
-    { id: 3, sender_type: 'lead', content: 'What are your office hours?', created_at: '' },
-    { id: 4, sender_type: 'ai', content: 'We are open Monday to Friday, 9am – 6pm EST. Is there anything specific I can help you with?', created_at: '' },
-    { id: 5, sender_type: 'user', sender_name: 'Sarah Jenkins', content: 'Hello sir', created_at: '' },
-  ],
-  'mock-2': [
-    { id: 1, sender_type: 'lead', content: 'I need to reschedule my appointment from Thursday.', created_at: '' },
-    { id: 2, sender_type: 'ai', content: 'Of course! Let me pull up your booking. Can I get your email address?', created_at: '' },
-    { id: 3, sender_type: 'lead', content: 'Sure, it\'s priya@example.com', created_at: '' },
-  ],
-  'mock-3': [
-    { id: 1, sender_type: 'lead', content: 'Hello! Is there a free trial available?', created_at: '' },
-    { id: 2, sender_type: 'ai', content: 'Yes! We offer a 14-day free trial with no credit card required. Would you like me to set one up for you?', created_at: '' },
-    { id: 3, sender_type: 'lead', content: 'That sounds great, yes please!', created_at: '' },
-  ],
-  'mock-4': [
-    { id: 1, sender_type: 'lead', content: 'My order arrived, thank you!', created_at: '' },
-    { id: 2, sender_type: 'ai', content: 'That\'s wonderful to hear, Amaka! Enjoy your order. Feel free to reach out if you need anything.', created_at: '' },
-    { id: 3, sender_type: 'lead', content: 'Thanks for your help!', created_at: '' },
-  ],
-};
+function ago(iso: string) {
+  const m = Math.round((Date.now() - +new Date(iso)) / 60000);
+  return m < 1 ? 'now' : m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
+}
 
-const statusColors: Record<string, string> = {
-  'AI Active': '#10b981',
-  'Manual': '#f59e0b',
-  'Resolved': '#94a3b8',
-};
+export default function InboxPage() {
+  const [convs, setConvs] = useState<Conv[] | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [text, setText] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const activeRef = useRef<string | null>(null);
+  const endRef = useRef<HTMLDivElement>(null);
 
-const channelIcons: Record<string, string> = {
-  'Web Chat': '💬',
-  'Phone': '📞',
-  'WhatsApp': '🟢',
-  'Email': '📧',
-};
-
-import { useDemoMode } from '@/contexts/DemoModeContext';
-
-export default function ChatPage() {
-  const { isDemoMode } = useDemoMode();
-  const supabase = createClient();
-  const [activeChatId, setActiveChatId] = useState<string>('mock-1');
-  const [conversations, setConversations] = useState<any[]>(MOCK_CONVERSATIONS);
-  const [messages, setMessages] = useState<any[]>(MOCK_MESSAGES['mock-1']);
-  const [inputValue, setInputValue] = useState('');
-  const [showModal, setShowModal] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [filter, setFilter] = useState('All');
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const [useLiveData, setUseLiveData] = useState(false);
-  const [currentUser, setCurrentUser] = useState<any>(null);
-
-  useEffect(() => {
-    let convChannel: any = null;
-
-    if (!isDemoMode) {
-      const fetchConversations = async () => {
-        const { data, error } = await supabase
-          .from('conversations')
-          .select(`id, channel, status, leads (name)`)
-          .order('created_at', { ascending: false });
-
-        if (!error && data && data.length > 0) {
-          const mappedData = data.map((conv: any) => ({
-            id: conv.id, name: conv.leads?.name || 'Inbound Webchat Lead',
-            channel: conv.channel || 'Web Chat', status: conv.status || 'AI Active',
-            avatar: `https://i.pravatar.cc/150?u=${conv.id}`,
-            lastMessage: 'Conversation active', time: 'Just now', unread: 0
-          }));
-          setConversations(mappedData);
-          setActiveChatId(mappedData[0].id);
-          setUseLiveData(true);
-        } else {
-          setConversations([]);
-          setActiveChatId('');
-          setUseLiveData(true);
-        }
-      };
-
-      fetchConversations();
-
-      // Realtime subscription for incoming Webchat, WhatsApp, and Phone conversations
-      convChannel = supabase.channel('conversations-realtime-inbox')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'conversations' }, () => {
-          fetchConversations();
-        })
-        .subscribe();
-    } else {
-      setConversations(MOCK_CONVERSATIONS);
-      setActiveChatId('mock-1');
-      setMessages(MOCK_MESSAGES['mock-1']);
-      setUseLiveData(false);
-    }
-
-    const fetchUser = async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user) {
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('full_name')
-          .eq('id', user.id)
-          .single();
-        setCurrentUser({ id: user.id, full_name: profile?.full_name || 'You' });
-      }
-    };
-    fetchUser();
-
-    return () => {
-      if (convChannel) supabase.removeChannel(convChannel);
-    };
-  }, [isDemoMode]);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const searchParams = new URLSearchParams(window.location.search);
-      const searchVal = searchParams.get('search');
-      if (searchVal) {
-        setSearchQuery(searchVal);
-      }
-    }
+  const load = useCallback(async () => {
+    const res = await getInbox();
+    if (res.success) setConvs(res.data);
+    else { setError(res.error); setConvs(c => c ?? []); }
+    const id = activeRef.current;
+    if (!id) return;
+    const m = await getMessages(id);
+    if (m.success && activeRef.current === id) setMsgs(m.data);
   }, []);
 
   useEffect(() => {
-    if (!useLiveData) {
-      setMessages(MOCK_MESSAGES[activeChatId] || []);
-      return;
-    }
-    if (!activeChatId) return;
-    const fetchMessages = async () => {
-      const { data, error } = await supabase
-        .from('messages').select('*, profiles(full_name)')
-        .eq('conversation_id', activeChatId)
-        .order('created_at', { ascending: true });
-      if (!error && data) setMessages(data);
-    };
-    fetchMessages();
-    const channel = supabase.channel(`messages-${activeChatId}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `conversation_id=eq.${activeChatId}` },
-        async (payload) => {
-          let profiles = null;
-          if (payload.new.sender_id) {
-            const { data } = await supabase.from('profiles').select('full_name').eq('id', payload.new.sender_id).single();
-            profiles = data;
-          }
-          setMessages(prev => [...prev, { ...payload.new, profiles }]);
-        })
+    const first = setTimeout(load, 0);
+    // Live updates, with a slow poll in case the live connection drops.
+    const timer = setInterval(load, 10_000);
+    const supabase = createClient();
+    const live = supabase.channel('inbox')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'conversations' }, () => { load(); })
       .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, [activeChatId, useLiveData]);
+    return () => { clearTimeout(first); clearInterval(timer); supabase.removeChannel(live); };
+  }, [load]);
 
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  const count = msgs.length;
+  useEffect(() => { endRef.current?.scrollIntoView({ block: 'nearest' }); }, [count, activeId]);
 
-  const handleSend = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inputValue.trim()) return;
-    if (!useLiveData) {
-      setMessages(prev => [...prev, { id: Date.now(), sender_type: 'user', content: inputValue, created_at: '' }]);
-      setInputValue('');
-      return;
-    }
-    const { error } = await supabase.from('messages').insert({ 
-      conversation_id: activeChatId, 
-      sender_type: 'user', 
-      sender_id: currentUser?.id,
-      content: inputValue 
-    });
-    if (!error) setInputValue('');
-    else setToast('Error sending message');
+  const open = (id: string | null) => {
+    activeRef.current = id;
+    setActiveId(id); setMsgs([]); setError(null); setText('');
+    if (id) load();
+  };
+  const run = async (job: () => Promise<{ success: boolean; error?: string }>) => {
+    setBusy(true); setError(null);
+    const res = await job();
+    if (!res.success) setError(res.error ?? 'Something went wrong.');
+    await load();
+    setBusy(false);
+    return res.success;
   };
 
-  const handleTakeover = async () => {
-    setShowModal(false);
-    if (useLiveData && activeChatId.length > 10) {
-      await supabase.from('conversations').update({ status: 'Manual' }).eq('id', activeChatId);
-    }
-    setConversations(prev => prev.map(c => c.id === activeChatId ? { ...c, status: 'Manual' } : c));
-    setToast('You have taken over this conversation.');
-  };
+  const active = convs?.find(c => c.id === activeId) ?? null;
+  const q = (active?.lead?.qualification ?? {}) as Qualification;
+  const facts: [string, string | undefined][] = [
+    ['Phone', active?.lead?.phone],
+    ['Wants to', q.purpose && { sale: 'Buy', rent: 'Rent', shortlet: 'Book a shortlet' }[q.purpose]],
+    ['Property', [q.bedrooms && `${q.bedrooms} bedroom`, q.property_type].filter(Boolean).join(' ')],
+    ['Area', q.areas?.join(', ')],
+    ['Budget', q.budget_max ? formatPrice(q.budget_max, q.currency ?? 'NGN') : undefined],
+    ['When', q.timeline], ['Paying by', q.payment_method],
+  ];
 
-  const activeChatData = conversations.find(c => c.id === activeChatId);
-  const filtered = conversations.filter(c => {
-    const matchesSearch = c.name.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesFilter = filter === 'All' || c.status === filter;
-    return matchesSearch && matchesFilter;
-  });
+  if (convs === null) return <p className={css.muted}>Loading chats…</p>;
+  if (!convs.length) return (
+    <div className={`${css.page} ${css.card} ${css.empty}`}>
+      {error && <div className={css.error} role="alert">{error}</div>}
+      <h2>No chats yet</h2>
+      <p className={css.muted}>New WhatsApp leads will show up here. Try Amira yourself first, then connect your number.</p>
+      <div className={css.row} style={{ justifyContent: 'center', marginTop: 16 }}>
+        <Link href="/dashboard/test-chat"><button className={`${css.btn} ${css.primary}`}>Try the test chat</button></Link>
+        <Link href="/dashboard/whatsapp-setup"><button className={css.btn}>Connect WhatsApp</button></Link>
+      </div>
+    </div>
+  );
 
   return (
-    <div style={{ maxWidth: '1440px', margin: '0 auto', width: '100%', height: 'calc(100vh - 120px)', display: 'flex', flexDirection: 'column' }}>
-      {toast && <Toast message={toast} onClose={() => setToast(null)} />}
-      <Modal isOpen={showModal} onClose={() => setShowModal(false)} title="Take Over Chat?">
-        <p style={{ color: 'var(--stripe-body)', fontSize: '13px', marginBottom: '1.5rem', lineHeight: 1.6 }}>
-          Taking over will pause the AI agent on this conversation. You will handle it manually. The AI can be resumed at any time.
-        </p>
-        <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
-          <button onClick={() => setShowModal(false)} style={{ padding: '0.5rem 1rem', borderRadius: '4px', border: '1px solid var(--stripe-border)', backgroundColor: '#fff', color: 'var(--stripe-navy)', cursor: 'pointer', fontSize: '13px' }}>Cancel</button>
-          <button onClick={handleTakeover} style={{ padding: '0.5rem 1rem', borderRadius: '4px', border: 'none', backgroundColor: '#4caf50', color: '#fff', cursor: 'pointer', fontSize: '13px', fontWeight: 500 }}>Take Over</button>
-        </div>
-      </Modal>
+    <div className={`${css.inbox} ${activeId ? css.open : ''}`}>
+      <nav className={css.list} aria-label="Chats">
+        {convs.map(c => (
+          <button key={c.id} className={css.conv} aria-current={c.id === activeId} onClick={() => open(c.id)}>
+            <span className={css.convTop}><strong>{c.lead?.name ?? 'Unknown'}</strong><span className={css.muted}>{ago(c.last_message_at)}</span></span>
+            <div className={`${css.preview} ${c.unread ? css.unread : ''}`}>{c.last_message}</div>
+            <span className={css.row}>
+              {c.lead && c.lead.temperature !== 'new' && <span className={`${css.tag} ${css[c.lead.temperature]}`}>{c.lead.temperature}</span>}
+              <span className={css.tag}>{LABEL[c.status] ?? c.status}</span>
+              {c.lead?.source === 'Test chat' && <span className={css.tag}>Test</span>}
+            </span>
+          </button>
+        ))}
+      </nav>
 
-      <div style={{ display: 'flex', flex: 1, backgroundColor: '#ffffff', border: '1px solid var(--border-subtle)', borderRadius: '12px', boxShadow: '0 2px 10px rgba(0,0,0,0.02)', overflow: 'hidden' }}>
-        
-        {/* Sidebar */}
-        <div style={{ width: '320px', borderRight: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', flexShrink: 0 }}>
-          <div style={{ padding: '1rem', borderBottom: '1px solid var(--border-subtle)' }}>
-            <input
-              type="text" placeholder="Search conversations..." value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              style={{ width: '100%', padding: '0.55rem 0.85rem', borderRadius: '8px', border: '1px solid var(--border-subtle)', fontSize: '13px', outline: 'none', boxSizing: 'border-box' }}
-            />
-            <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.75rem', flexWrap: 'wrap' }}>
-              {['All', 'AI Active', 'Manual', 'Resolved'].map(f => (
-                <button key={f} onClick={() => setFilter(f)}
-                  style={{ padding: '3px 10px', borderRadius: '20px', border: '1px solid', fontSize: '11px', cursor: 'pointer', fontWeight: filter === f ? 600 : 400,
-                    backgroundColor: filter === f ? '#1b5a92' : 'transparent',
-                    color: filter === f ? '#fff' : 'var(--text-secondary)',
-                    borderColor: filter === f ? '#1b5a92' : 'var(--border-subtle)',
-                  }}>
-                  {f}
-                </button>
-              ))}
+      <section className={css.chat}>
+        {!active ? <p className={`${css.muted} ${css.empty}`}>Pick a chat to read it.</p> : <>
+          <header className={css.chatHead}>
+            <div className={css.row}>
+              <button className={`${css.btn} ${css.back}`} onClick={() => open(null)}>Back</button>
+              <div><strong>{active.lead?.name}</strong><p className={css.muted}>{active.handover_reason ?? LABEL[active.status]}</p></div>
             </div>
-          </div>
-          <div style={{ overflowY: 'auto', flex: 1 }}>
-            {!isDemoMode && filtered.length === 0 ? (
-              <div style={{ padding: '3rem 1.25rem', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '13px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.75rem' }}>
-                <span style={{ fontSize: '28px' }}>💬</span>
-                <div style={{ fontWeight: 650, color: 'var(--text-primary)' }}>No Live Conversations Yet</div>
-                <p style={{ fontSize: '11.5px', margin: 0, lineHeight: 1.4 }}>
-                  Inbound chat conversations from your Webchat widget, WhatsApp, or SMS will appear here in real time.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConversations(MOCK_CONVERSATIONS);
-                    setActiveChatId('mock-1');
-                    setMessages(MOCK_MESSAGES['mock-1']);
-                  }}
-                  style={{
-                    padding: '0.45rem 0.85rem', borderRadius: '6px', backgroundColor: '#1b5a92',
-                    color: '#ffffff', border: 'none', fontSize: '11.5px', fontWeight: 600, cursor: 'pointer',
-                    marginTop: '0.5rem'
-                  }}
-                >
-                  ⚡ Simulate Inbound Webchat
-                </button>
-              </div>
-            ) : filtered.length === 0 ? (
-              <div style={{ padding: '2rem 1rem', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '13px' }}>No conversations found.</div>
-            ) : filtered.map((chat) => (
-              <div key={chat.id} onClick={() => setActiveChatId(chat.id)}
-                style={{ padding: '0.875rem 1rem', borderBottom: '1px solid var(--stripe-border)', display: 'flex', alignItems: 'flex-start', gap: '0.75rem', cursor: 'pointer', backgroundColor: activeChatId === chat.id ? '#f6f9fc' : '#fff', transition: 'background 0.1s', position: 'relative' }}>
-                <div style={{ position: 'relative', flexShrink: 0 }}>
-                  <img src={chat.avatar} style={{ width: '38px', height: '38px', borderRadius: '50%' }} alt={chat.name} />
-                  <div style={{ position: 'absolute', bottom: 0, right: 0, width: '10px', height: '10px', borderRadius: '50%', backgroundColor: statusColors[chat.status] || '#94a3b8', border: '2px solid #fff' }} />
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.2rem' }}>
-                    <span style={{ fontSize: '13px', color: 'var(--stripe-navy)', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{chat.name}</span>
-                    <span style={{ fontSize: '11px', color: 'var(--stripe-muted)', flexShrink: 0, marginLeft: '0.5rem' }}>{chat.time}</span>
-                  </div>
-                  <div style={{ fontSize: '12px', color: 'var(--stripe-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginBottom: '0.25rem' }}>{chat.lastMessage}</div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <span style={{ fontSize: '11px' }}>{channelIcons[chat.channel] || '💬'}</span>
-                    <span style={{ fontSize: '11px', color: 'var(--stripe-muted)' }}>{chat.channel}</span>
-                    {chat.unread > 0 && (
-                      <span style={{ marginLeft: 'auto', backgroundColor: '#4caf50', color: '#fff', borderRadius: '20px', fontSize: '10px', fontWeight: 700, padding: '1px 6px' }}>{chat.unread}</span>
-                    )}
-                  </div>
+            <div className={css.row}>
+              {active.status === 'AI Active'
+                ? <button className={css.btn} disabled={busy} onClick={() => run(() => setConversationStatus(active.id, 'Manual'))}>Take over</button>
+                : <button className={css.btn} disabled={busy} onClick={() => run(() => setConversationStatus(active.id, 'AI Active'))}>Give back to Amira</button>}
+              {active.status !== 'Resolved' && <button className={css.btn} disabled={busy} onClick={() => run(() => setConversationStatus(active.id, 'Resolved'))}>Close</button>}
+            </div>
+          </header>
+          <div className={css.msgs}>
+            {msgs.map(m => (
+              <div key={m.id} className={`${css.msg} ${m.sender_type === 'ai' ? css.ai : m.sender_type === 'user' ? css.human : ''}`}>
+                {m.content}
+                <div className={css.meta}>
+                  {m.sender_type === 'ai' ? 'Amira' : m.sender_type === 'user' ? 'Agent' : active.lead?.name} · {new Date(m.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                  {m.delivery_status === 'failed' ? ` · Not delivered${m.error ? `: ${m.error}` : ''}` : m.delivery_status === 'read' ? ' · Read' : ''}
                 </div>
               </div>
             ))}
+            <div ref={endRef} />
           </div>
-        </div>
+          {error && <div className={css.error} role="alert" style={{ margin: 10 }}>{error}</div>}
+          <form className={css.composer} onSubmit={async e => { e.preventDefault(); if (await run(() => sendReply(active.id, text))) setText(''); }}>
+            <input aria-label="Reply" value={text} onChange={e => setText(e.target.value)} disabled={active.status === 'AI Active'}
+              placeholder={active.status === 'AI Active' ? 'Take over to reply yourself' : 'Write a reply'} />
+            <button className={`${css.btn} ${css.primary}`} disabled={busy || active.status === 'AI Active' || !text.trim()}>Send</button>
+          </form>
+        </>}
+      </section>
 
-        {/* Main Chat Area */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-          {!activeChatData ? (
-            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--stripe-muted)', fontSize: '13px' }}>
-              Select a conversation to get started.
-            </div>
-          ) : (
-            <>
-              {/* Chat Header */}
-              <div style={{ padding: '0.875rem 1.5rem', borderBottom: '1px solid var(--stripe-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#fff' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.875rem' }}>
-                  <img src={activeChatData.avatar} style={{ width: '38px', height: '38px', borderRadius: '50%' }} alt={activeChatData.name} />
-                  <div>
-                    <div style={{ fontSize: '14px', color: 'var(--stripe-navy)', fontWeight: 500 }}>{activeChatData.name}</div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                      <div style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: statusColors[activeChatData.status] }} />
-                      <span style={{ fontSize: '12px', color: 'var(--stripe-muted)' }}>{activeChatData.status} · {channelIcons[activeChatData.channel]} {activeChatData.channel}</span>
-                    </div>
-                  </div>
-                </div>
-                <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  {activeChatData.status !== 'Resolved' && (
-                    <button onClick={() => setShowModal(true)}
-                      style={{ backgroundColor: '#fff', color: 'var(--stripe-navy)', border: '1px solid var(--stripe-border)', borderRadius: '4px', padding: '0.4rem 0.875rem', fontSize: '12px', fontWeight: 500, cursor: 'pointer' }}>
-                      {activeChatData.status === 'Manual' ? 'Resume AI' : 'Take Over'}
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Messages */}
-              <div style={{ flex: 1, backgroundColor: '#f8fafc', padding: '1.25rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                {messages.map((msg, i) => {
-                  const isOutbound = msg.sender_type !== 'lead';
-                  const isAI = msg.sender_type === 'ai';
-                  return (
-                    <div key={i} style={{ alignSelf: isOutbound ? 'flex-end' : 'flex-start', maxWidth: '550px' }}>
-                      <div style={{ backgroundColor: isAI ? '#1b5a92' : isOutbound ? '#0f172a' : '#ffffff', color: isOutbound ? '#ffffff' : 'var(--text-primary)', padding: '0.75rem 1rem', borderRadius: '12px', borderBottomRightRadius: isOutbound ? '2px' : '12px', borderBottomLeftRadius: isOutbound ? '12px' : '2px', fontSize: '13px', lineHeight: 1.5, boxShadow: '0 1px 4px rgba(0,0,0,0.04)', border: isOutbound ? 'none' : '1px solid var(--border-subtle)' }}>
-                        {msg.content}
-                      </div>
-                      <div style={{ fontSize: '11px', color: 'var(--stripe-muted)', marginTop: '0.25rem', textAlign: isOutbound ? 'right' : 'left', paddingLeft: isOutbound ? 0 : '0.25rem' }}>
-                        {isAI ? '🤖 AI Agent' : isOutbound ? (
-                          msg.sender_name ? (msg.sender_name === currentUser?.full_name ? 'You' : msg.sender_name) :
-                          msg.profiles?.full_name ? (msg.profiles.full_name === currentUser?.full_name ? 'You' : msg.profiles.full_name) : 'You'
-                        ) : activeChatData.name}
-                      </div>
-                    </div>
-                  );
-                })}
-                <div ref={messagesEndRef} />
-              </div>
-
-              {/* Input */}
-              <div style={{ padding: '1rem 1.25rem', borderTop: '1px solid var(--stripe-border)', backgroundColor: '#fff' }}>
-                <form onSubmit={handleSend} style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
-                  <input
-                    type="text" value={inputValue} onChange={(e) => setInputValue(e.target.value)}
-                    placeholder={activeChatData.status === 'AI Active' ? 'AI is handling this — take over to reply manually...' : 'Type a message...'}
-                    disabled={activeChatData.status === 'AI Active'}
-                    style={{ flex: 1, padding: '0.65rem 1rem', borderRadius: '8px', border: '1px solid var(--stripe-border)', fontSize: '13px', outline: 'none', backgroundColor: activeChatData.status === 'AI Active' ? '#f9fafb' : '#fff', color: 'var(--stripe-navy)' }}
-                  />
-                  <button type="submit" disabled={activeChatData.status === 'AI Active'}
-                    style={{ backgroundColor: activeChatData.status === 'AI Active' ? '#e2e8f0' : '#4caf50', color: activeChatData.status === 'AI Active' ? 'var(--stripe-muted)' : '#fff', border: 'none', borderRadius: '8px', padding: '0.65rem 1.25rem', fontSize: '13px', fontWeight: 500, cursor: activeChatData.status === 'AI Active' ? 'not-allowed' : 'pointer' }}>
-                    Send
-                  </button>
-                </form>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
+      <aside className={css.facts} aria-label="Lead details">
+        {active?.lead && <>
+          <strong>Lead score {active.lead.score}</strong>
+          <dl>{facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+        </>}
+      </aside>
     </div>
   );
 }
