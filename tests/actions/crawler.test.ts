@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { crawlAndTrainFromWebsite } from '@/app/actions/crawler';
 
+vi.mock('@/lib/guard', async (original) => ({
+  ...(await original<typeof import('@/lib/guard')>()),
+  currentUser: vi.fn().mockResolvedValue({ user: { id: 'usr-123' }, isAdmin: true }),
+}));
+
 vi.mock('@/app/actions/vapi', () => ({
   syncVapiRAG: vi.fn().mockResolvedValue({
     success: true,

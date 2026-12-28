@@ -168,6 +168,7 @@ describe('Platform API Endpoints Audit', () => {
     it('gracefully handles webhooks even without Supabase config', async () => {
       const req = new NextRequest('https://heyamira.com/api/vapi/webhook', {
         method: 'POST',
+        headers: { 'x-vapi-secret': 'test_vapi_secret' },
         body: JSON.stringify({
           message: {
             type: 'call-started',
@@ -188,6 +189,7 @@ describe('Platform API Endpoints Audit', () => {
 
       const req = new NextRequest('https://heyamira.com/api/vapi/tool', {
         method: 'POST',
+        headers: { 'x-vapi-secret': 'test_vapi_secret' },
         body: JSON.stringify({
           message: {
             type: 'tool-calls',

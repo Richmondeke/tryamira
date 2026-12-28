@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { secretMatches } from '@/lib/guard';
 
 // Service-role Supabase — bypasses RLS so webhook can update any row
 function serviceSupabase() {
@@ -16,11 +17,9 @@ export async function POST(req: Request) {
     const secretHash = process.env.FLUTTERWAVE_SECRET_HASH;
 
     // ── 1. Verify webhook secret hash ─────────────────────────────────────
-    if (secretHash && verifHash) {
-      if (verifHash !== secretHash) {
-        console.error('Flutterwave webhook: invalid verif-hash');
-        return NextResponse.json({ status: false, message: 'Invalid signature' }, { status: 401 });
-      }
+    if (!secretMatches(verifHash, secretHash)) {
+      console.error('Flutterwave webhook: missing or invalid verif-hash');
+      return NextResponse.json({ status: false, message: 'Invalid signature' }, { status: 401 });
     }
 
     const event = JSON.parse(rawBody);

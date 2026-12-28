@@ -9,7 +9,7 @@ const CANDIDATE_MODELS = [
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { message, history, agentId, agentName, workspaceId, customPrompt } = body;
+    const { message, history, agentId, agentName, workspaceId } = body;
 
     if (!message || !message.trim()) {
       return NextResponse.json({ error: 'Message is required' }, { status: 400 });
@@ -40,11 +40,6 @@ export async function POST(req: NextRequest) {
       } catch (err) {
         console.warn('Vapi agent lookup notice:', err);
       }
-    }
-
-    // 2. If customPrompt was passed directly, prioritize it
-    if (customPrompt) {
-      effectiveSystemPrompt = `You are ${effectiveAgentName}. Directives:\n\n${customPrompt}`;
     }
 
     // 3. Fallback platform prompt for Amira

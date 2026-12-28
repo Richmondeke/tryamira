@@ -1,6 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { GET, POST } from '@/app/api/admin/leads/source/route';
 import { NextRequest } from 'next/server';
+
+vi.mock('@/lib/guard', async (original) => ({
+  ...(await original<typeof import('@/lib/guard')>()),
+  currentUser: vi.fn().mockResolvedValue({ user: { id: 'usr-123' }, isAdmin: true }),
+}));
 
 describe('GET /api/admin/leads/source', () => {
   it('returns pipeline status and available niches', async () => {

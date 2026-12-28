@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { ownerEntityId } from '@/lib/composio';
+import { secretMatches } from '@/lib/guard';
 import { Composio } from '@composio/core';
 
 export async function POST(req: NextRequest) {
+  if (!secretMatches(req.headers.get('x-vapi-secret'), process.env.VAPI_WEBHOOK_SECRET)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
   try {
     const body = await req.json();
     console.log('[vapi/tool] Received tool call request:', JSON.stringify(body, null, 2));
@@ -15,7 +20,7 @@ export async function POST(req: NextRequest) {
     const results = [];
 
     // Fallback user ID who has the active Gmail account connection
-    const defaultUserId = '79ce9d25-e98c-4a87-8119-6941ebb39daa';
+    const defaultUserId = ownerEntityId();
 
     // Retrieve API key from environment
     const apiKey = process.env.COMPOSIO_API_KEY;

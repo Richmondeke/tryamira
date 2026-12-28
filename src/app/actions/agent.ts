@@ -2,6 +2,7 @@
 
 import { createClient } from '@/utils/supabase/server';
 import { v4 as uuidv4 } from 'uuid';
+import { currentUser } from '@/lib/guard';
 import { getComposioStatus, executeComposioAction } from '@/app/actions/integrations';
 import { sanitizeUIText } from '@/utils/sanitizer';
 
@@ -919,6 +920,7 @@ export async function getAgents() {
 }
 
 export async function createAgent(name: string, customConfig?: any) {
+  if (process.env.NEXT_PUBLIC_SUPABASE_URL && !(await currentUser())) return { success: false, error: 'Please log in again.' };
   let id = uuidv4();
   
   const apiKey = process.env.VAPI_PRIVATE_API_KEY;

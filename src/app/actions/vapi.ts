@@ -1,6 +1,8 @@
 'use server';
 
 import { createClient } from '@/utils/supabase/server';
+import { createClient as createServiceClient } from '@supabase/supabase-js';
+import { canUseAssistant, currentUser } from '@/lib/guard';
 import { unstable_cache } from 'next/cache';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -37,6 +39,9 @@ export async function updateInboundAgent(
     console.warn('VAPI_PRIVATE_API_KEY or VAPI_ASSISTANT_ID is not set in environment variables.');
     return { success: false, error: 'Vapi is not configured.' };
   }
+  const session = await currentUser();
+  if (!session) return { success: false, error: 'Please log in again.' };
+  if (assistantId && !(await canUseAssistant(session, assistantId))) return { success: false, error: 'That agent is not in your workspace.' };
 
   // Determine actual Vapi provider key (11labs, openai, cartesia, playht)
   let actualProvider = '11labs';
@@ -104,6 +109,10 @@ export async function updateInboundAgent(
 }
 
 export async function getVapiCalls(targetAssistantId?: string) {
+  const session = await currentUser();
+  if (!session) return [];
+  if (targetAssistantId && !(await canUseAssistant(session, targetAssistantId))) return [];
+
   const apiKey = process.env.VAPI_PRIVATE_API_KEY;
   if (isKeyEmpty(apiKey)) {
     return [];
@@ -121,7 +130,7 @@ export async function getVapiCalls(targetAssistantId?: string) {
         workspaceId = await getWorkspaceId(supabase, user.id);
         const { data: prof } = await supabase.from('profiles').select('vapi_assistant_id, role').eq('id', user.id).maybeSingle();
         userAssistantId = prof?.vapi_assistant_id || null;
-        isAdmin = Boolean(prof?.role === 'admin' || user.email === 'richmondeke@gmail.com' || (user.email && user.email.includes('guavaearth')));
+        isAdmin = prof?.role === 'admin';
       }
     } catch {}
 
@@ -177,9 +186,12 @@ export async function provisionUserVapiAssistant(userEmail: string, userId?: str
   const apiKey = process.env.VAPI_PRIVATE_API_KEY;
   const cleanEmail = userEmail || 'user@heyamira.com';
   const cleanUserId = userId || `user-${Date.now()}`;
+  // Only for the person who has just signed up, never for an id sent by a stranger.
+  const session = userId ? await currentUser() : null;
+  const isOwnAccount = !!session && session.user.id === userId;
 
   // 1. If Vapi API Key is active, create dedicated Vapi Assistant in Vapi Cloud API
-  if (!isKeyEmpty(apiKey)) {
+  if (isOwnAccount && !isKeyEmpty(apiKey)) {
     try {
       const res = await fetch('https://api.vapi.ai/assistant', {
         method: 'POST',
@@ -213,9 +225,12 @@ export async function provisionUserVapiAssistant(userEmail: string, userId?: str
         console.log(`✅ Provisioned unique Vapi Assistant "${vapiAssistantId}" for user "${cleanEmail}"`);
 
         try {
-          const supabase = await createClient();
-          if (userId) {
-            await supabase.from('profiles').update({ vapi_assistant_id: vapiAssistantId }).eq('id', userId);
+          const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+          const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+          if (userId && url && key) {
+            // Users cannot change this column themselves, so save it as the server.
+            await createServiceClient(url, key, { auth: { persistSession: false } })
+              .from('profiles').update({ vapi_assistant_id: vapiAssistantId }).eq('id', userId);
           }
         } catch (dbErr) {
           // Ignore DB save warning in fallback mode
@@ -252,7 +267,7 @@ export async function getVapiAssistants() {
         workspaceId = await getWorkspaceId(supabase, user.id);
         const { data: prof } = await supabase.from('profiles').select('vapi_assistant_id, role').eq('id', user.id).maybeSingle();
         userAssistantId = prof?.vapi_assistant_id || null;
-        isAdmin = Boolean(prof?.role === 'admin' || user.email === 'richmondeke@gmail.com' || (user.email && user.email.includes('guavaearth')));
+        isAdmin = prof?.role === 'admin';
 
         if (!isAdmin) {
           const { data: wsAgents } = await supabase.from('workspace_agents').select('id').eq('workspace_id', workspaceId);
@@ -305,7 +320,7 @@ export async function getVapiPhoneNumbers() {
       workspaceId = await getWorkspaceId(supabase, user.id);
       const { data: prof } = await supabase.from('profiles').select('vapi_assistant_id, role').eq('id', user.id).maybeSingle();
       userAssistantId = prof?.vapi_assistant_id || null;
-      isAdmin = Boolean(prof?.role === 'admin' || user.email === 'richmondeke@gmail.com' || (user.email && user.email.includes('guavaearth')));
+      isAdmin = prof?.role === 'admin';
     }
   } catch {}
 
@@ -345,6 +360,7 @@ export async function getVapiPhoneNumbers() {
 }
 
 export async function purchaseWorkspacePhoneNumber(country: string, agentName: string) {
+  if (!(await currentUser())) return { success: false, error: 'Please log in again.' };
   let workspaceId: string | null = null;
   let userAssistantId: string | null = null;
 
@@ -448,6 +464,9 @@ export async function triggerOutboundCall(
     console.warn('VAPI_PRIVATE_API_KEY, VAPI_ASSISTANT_ID, or VAPI_PHONE_NUMBER_ID is not set.');
     return { success: false, error: 'Vapi is not configured.' };
   }
+  const session = await currentUser();
+  if (!session) return { success: false, error: 'Please log in again.' };
+  if (assistantId && !(await canUseAssistant(session, assistantId))) return { success: false, error: 'That agent is not in your workspace.' };
 
   try {
     const response = await fetch(`https://api.vapi.ai/call`, {
@@ -503,6 +522,8 @@ export async function createVapiSipTrunk(params: {
   password?: string;
   gateways?: string[];
 }) {
+  const session = await currentUser();
+  if (!session) return { success: false, error: 'Please log in again.' };
   const apiKey = process.env.VAPI_PRIVATE_API_KEY;
   if (isKeyEmpty(apiKey)) {
     console.warn('VAPI_PRIVATE_API_KEY is not set. Simulating SIP trunk creation.');
@@ -559,6 +580,8 @@ export async function syncVapiRAG(
   title: string, 
   content: string
 ) {
+  const session = await currentUser();
+  if (!session) return { success: false, error: 'Please log in again.' };
   const supabase = await createClient();
   const apiKey = process.env.VAPI_PRIVATE_API_KEY;
 
@@ -672,6 +695,8 @@ export async function uploadClonedVoice(
   audioBase64OrText: string,
   languageCode?: string
 ) {
+  const session = await currentUser();
+  if (!session) return { success: false, error: 'Please log in again.' };
   const elevenApiKey = process.env.ELEVEN_LABS_API_KEY;
 
   if (isKeyEmpty(elevenApiKey)) {
@@ -991,6 +1016,8 @@ export async function searchPhoneNumbers(areaCode?: string) {
 }
 
 export async function buyPhoneNumber(number: string) {
+  const session = await currentUser();
+  if (!session) return { success: false, error: 'Please log in again.' };
   const apiKey = process.env.VAPI_PRIVATE_API_KEY;
   if (isKeyEmpty(apiKey)) {
     return { success: false, error: 'Vapi API key not set' };

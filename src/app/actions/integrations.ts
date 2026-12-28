@@ -1,6 +1,8 @@
 'use server';
 
 import { createClient } from '@/utils/supabase/server';
+import { runComposioAs } from '@/lib/composio';
+import { currentUser } from '@/lib/guard';
 import { unstable_cache } from 'next/cache';
 
 // ── Helper: get user's real workspace_id from DB ──────────────────────────
@@ -185,6 +187,8 @@ export async function getComposioStatus() {
     /* non-request scope fallback */
   }
 
+  if (!user) return { success: true, data: [] };
+
   if (isKeyEmpty) {
     console.warn('COMPOSIO_API_KEY not set. Simulating Composio status fetch.');
     if (process.env.NEXT_PUBLIC_SUPABASE_URL && supabaseClient) {
@@ -316,8 +320,9 @@ export async function removeComposioIntegration(appName: string) {
   // Always resolve real workspace for DB scoping
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  const entityId = user?.id || 'anonymous';
-  const workspaceId = user ? await getUserWorkspaceId(supabase, user.id) : entityId;
+  if (!user) return { success: false, error: 'Please log in again.' };
+  const entityId = user.id;
+  const workspaceId = await getUserWorkspaceId(supabase, user.id);
 
   if (isKeyEmpty) {
     console.warn('COMPOSIO_API_KEY not set. Simulating disconnect.');
@@ -395,39 +400,8 @@ export async function saveIntegrationConfig(provider: string, config: any) {
 }
 
 export async function executeComposioAction(actionSlug: string, args: any = {}) {
-  const apiKey = process.env.COMPOSIO_API_KEY;
-  if (!apiKey || apiKey === 'undefined' || apiKey === 'null' || apiKey.trim() === '') {
-    return { success: false, error: 'COMPOSIO_API_KEY is not configured.' };
-  }
-
-  let entityId = '79ce9d25-e98c-4a87-8119-6941ebb39daa';
-  try {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (user?.id) entityId = user.id;
-  } catch (_err) {
-    // Called outside HTTP request scope (e.g. CLI script or webhook)
-  }
-
-  try {
-    const { Composio } = await import('@composio/core');
-    const composio = new Composio({
-      apiKey,
-      toolkitVersions: { gmail: '20260721_00', googlecalendar: '20260721_00' }
-    });
-
-    const res = await composio.tools.execute(actionSlug as any, {
-      userId: entityId,
-      arguments: args
-    });
-
-    if (res && res.successful) {
-      return { success: true, data: res.data, logId: res.logId };
-    } else {
-      return { success: false, error: res?.error || 'Composio execution returned unsuccessful' };
-    }
-  } catch (err: any) {
-    console.error('Error executing Composio action via SDK:', err);
-    return { success: false, error: err.message || 'Failed to execute Composio action' };
-  }
+  // Always the logged-in person's own connected apps, never a shared fallback account.
+  const session = await currentUser();
+  if (!session) return { success: false, error: 'Please log in again.' };
+  return runComposioAs(session.user.id, actionSlug, args);
 }

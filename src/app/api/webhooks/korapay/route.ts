@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { createClient } from '@supabase/supabase-js';
+import { secretMatches } from '@/lib/guard';
 
 // Service-role Supabase — bypasses RLS so webhook can update any row
 function serviceSupabase() {
@@ -17,15 +18,17 @@ export async function POST(req: Request) {
     const secret = process.env.KORAPAY_SECRET_KEY;
 
     // ── 1. Verify webhook signature ──────────────────────────────────────
-    if (secret && signature) {
-      const expected = crypto
-        .createHmac('sha256', secret)
-        .update(rawBody)
-        .digest('hex');
-      if (expected !== signature) {
-        console.error('Korapay webhook: invalid signature');
-        return NextResponse.json({ status: false, message: 'Invalid signature' }, { status: 401 });
-      }
+    // Unsigned requests used to be accepted, which let anyone mark a plan as paid.
+    if (!secret || !signature) {
+      return NextResponse.json({ status: false, message: 'Missing signature' }, { status: 401 });
+    }
+    const sign = (text: string) => crypto.createHmac('sha256', secret).update(text).digest('hex');
+    // Korapay signs the "data" object, so accept that as well as the whole body.
+    let dataText: string | undefined;
+    try { dataText = JSON.stringify(JSON.parse(rawBody).data); } catch { /* not JSON */ }
+    if (!secretMatches(signature, sign(rawBody)) && !(dataText && secretMatches(signature, sign(dataText)))) {
+      console.error('Korapay webhook: invalid signature');
+      return NextResponse.json({ status: false, message: 'Invalid signature' }, { status: 401 });
     }
 
     const event = JSON.parse(rawBody);

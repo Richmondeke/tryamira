@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
       emitServerNotification(result.notification);
     }
 
-    return NextResponse.json(result);
+    return NextResponse.json(result, { status: result.success ? 200 : 403 });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
