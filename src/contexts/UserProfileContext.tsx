@@ -69,9 +69,7 @@ export function UserProfileProvider({ children }: { children: React.ReactNode })
 
         const vapi_assistant_id = profileData?.vapi_assistant_id || `vapi-ast-${user.id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 12)}`;
 
-        const isExplicitAdmin = 
-          user.email === 'richmondeke@gmail.com' || 
-          profileData?.role === 'admin';
+        const isExplicitAdmin = profileData?.role === 'admin';
 
         const constructed: UserProfile = {
           id: user.id,

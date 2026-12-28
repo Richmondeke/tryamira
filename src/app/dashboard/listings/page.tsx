@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { addListings, getListings, setListingStatus } from '@/app/actions/realestate';
+import { addListings, addSampleListings, getListings, getSetup, setListingStatus } from '@/app/actions/realestate';
 import { listingsFromCsv } from '@/lib/realestate/csv';
 import { formatPrice } from '@/lib/realestate/qualify';
 import type { Listing } from '@/lib/realestate/types';
@@ -14,11 +14,13 @@ export default function ListingsPage() {
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [demo, setDemo] = useState(false);
 
   const load = useCallback(async () => {
     const r = await getListings();
     if (r.success) setRows(r.data as Listing[]); else { setError(r.error); setRows([]); }
   }, []);
+  useEffect(() => { getSetup().then(r => { if (r.success) setDemo(r.data.settings.demo_mode); }); }, []);
   useEffect(() => { const t = setTimeout(load, 0); return () => clearTimeout(t); }, [load]);
 
   const save = async (job: () => ReturnType<typeof addListings>) => {
@@ -36,6 +38,8 @@ export default function ListingsPage() {
     <div className={css.page}>
       <div className={css.head}>
         <div><h1>Listings</h1><p className={css.muted}>Amira only offers properties that are on this page and marked available.</p></div>
+        <div className={css.row}>
+        {demo && <button className={css.btn} disabled={busy} onClick={() => save(addSampleListings)}>Add sample listings</button>}
         <label className={css.btn} style={{ display: 'inline-flex', alignItems: 'center' }}>
           Import CSV
           <input type="file" accept=".csv,text/csv" hidden disabled={busy} onChange={async e => {
@@ -43,6 +47,7 @@ export default function ListingsPage() {
             if (f) { const t = await f.text(); await save(async () => addListings(listingsFromCsv(t))); }
           }} />
         </label>
+        </div>
       </div>
       <p className={css.muted}>CSV columns: title, purpose (sale, rent or shortlet), area, price. Optional: currency, type, bedrooms, description, url.</p>
       {error && <div className={css.error} role="alert">{error}</div>}

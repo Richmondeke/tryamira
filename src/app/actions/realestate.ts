@@ -5,6 +5,7 @@ import { adminClient } from '@/lib/realestate/admin';
 import { encrypt } from '@/lib/realestate/crypto';
 import { deliver, loadSettings, respond, saveInbound, type Outcome } from '@/lib/realestate/engine';
 import { verifyAndSubscribe, type Channel } from '@/lib/realestate/whatsapp';
+import { SAMPLE_LISTINGS } from '@/lib/realestate/samples';
 import type { AgencySettings, Purpose } from '@/lib/realestate/types';
 
 type Result<T = undefined> = { success: true; data: T } | { success: false; error: string };
@@ -133,6 +134,18 @@ export async function addListings(rows: ListingInput[]): Promise<Result<number>>
   } catch (e) { return fail(e); }
 }
 
+/** Only for a demo number, so made-up homes can never reach a real buyer. */
+export async function addSampleListings(): Promise<Result<number>> {
+  try {
+    const { db, workspaceId } = await session();
+    if (!(await loadSettings(db, workspaceId)).demo_mode) throw new Error('Turn on demo mode first. Sample listings are not real homes.');
+    const { data: have } = await db.from('listings').select('title').eq('workspace_id', workspaceId);
+    const missing = SAMPLE_LISTINGS.filter(l => !have?.some(h => h.title === l.title));
+    if (!missing.length) throw new Error('The sample listings are already here.');
+    return addListings(missing);
+  } catch (e) { return fail(e); }
+}
+
 export async function setListingStatus(id: string, status: 'available' | 'unavailable'): Promise<Result> {
   try {
     const { db, workspaceId } = await session();
@@ -192,12 +205,17 @@ export async function saveSettings(s: Omit<AgencySettings, 'workspace_id'>): Pro
     if (!s.viewing_days.length) throw new Error('Pick at least one viewing day.');
     if (s.notify_email && !/^\S+@\S+\.\S+$/.test(s.notify_email)) throw new Error('Check the alert email address.');
     try { new Intl.DateTimeFormat('en', { timeZone: s.timezone }); } catch { throw new Error('Unknown time zone.'); }
+    if (!s.demo_mode) {
+      // Leaving demo mode: take the samples off the market so no real buyer is offered one.
+      const off = await db.from('listings').update({ status: 'unavailable' }).eq('workspace_id', workspaceId).like('title', 'Sample: %');
+      if (off.error) throw new Error(off.error.message);
+    }
     const { error } = await db.from('agency_settings').upsert({
       workspace_id: workspaceId, agency_name: s.agency_name.trim().slice(0, 80), agent_name: s.agent_name.trim().slice(0, 40) || 'Amira',
       timezone: s.timezone, currency: s.currency.trim().toUpperCase().slice(0, 3) || 'NGN', viewing_days: s.viewing_days,
       viewing_start: s.viewing_start, viewing_end: s.viewing_end, viewings_per_slot: s.viewings_per_slot,
       notify_email: s.notify_email || null, extra_instructions: s.extra_instructions?.slice(0, 2000) || null,
-      ai_enabled: s.ai_enabled, updated_at: new Date().toISOString(),
+      ai_enabled: s.ai_enabled, demo_mode: s.demo_mode, demo_contact: s.demo_contact?.trim().slice(0, 60) || null, updated_at: new Date().toISOString(),
     });
     if (error) throw new Error(error.message);
     return { success: true, data: undefined };

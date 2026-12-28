@@ -1,6 +1,7 @@
 'use server';
 
 import { syncVapiRAG } from './vapi';
+import { currentUser } from '@/lib/guard';
 
 export interface CrawledPage {
   url: string;
@@ -29,6 +30,9 @@ export async function crawlAndTrainFromWebsite(
   maxCrawlPages: number = 5,
   assistantId?: string
 ): Promise<CrawlWebsiteResult> {
+  if (!(await currentUser())) {
+    return { success: false, pagesCrawled: 0, pages: [], error: 'Please log in again.', combinedTextLength: 0 };
+  }
   if (!targetUrl || !targetUrl.trim()) {
     return {
       success: false,

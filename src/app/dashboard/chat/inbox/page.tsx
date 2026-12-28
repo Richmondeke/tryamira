@@ -69,6 +69,7 @@ export default function InboxPage() {
   const q = (active?.lead?.qualification ?? {}) as Qualification;
   const facts: [string, string | undefined][] = [
     ['Phone', active?.lead?.phone],
+    ['Agency', q.company],
     ['Wants to', q.purpose && { sale: 'Buy', rent: 'Rent', shortlet: 'Book a shortlet' }[q.purpose]],
     ['Property', [q.bedrooms && `${q.bedrooms} bedroom`, q.property_type].filter(Boolean).join(' ')],
     ['Area', q.areas?.join(', ')],

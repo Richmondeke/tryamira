@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { secretMatches } from '@/lib/guard';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -27,12 +28,9 @@ export async function GET(request: NextRequest) {
   const authHeader = request.headers.get('authorization');
   const cronSecret = process.env.CRON_SECRET;
 
-  // Authorize request (allow if CRON_SECRET matches, or in development/manual trigger)
-  if (cronSecret && authHeader !== `Bearer ${cronSecret}` && secretParam !== cronSecret) {
-    // If not Vercel scheduler or matching secret, allow GET in dev mode with a note
-    if (process.env.NODE_ENV === 'production' && !secretParam) {
-      return NextResponse.json({ error: 'Unauthorized cron request' }, { status: 401 });
-    }
+  const authorized = secretMatches(authHeader, cronSecret && `Bearer ${cronSecret}`) || secretMatches(secretParam, cronSecret);
+  if (!authorized && (cronSecret || process.env.NODE_ENV === 'production')) {
+    return NextResponse.json({ error: 'Unauthorized cron request' }, { status: 401 });
   }
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;

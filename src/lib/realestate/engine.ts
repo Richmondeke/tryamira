@@ -126,7 +126,7 @@ export async function respond(db: SupabaseClient, channel: Channel, conversation
       .eq('id', conversationId).eq('status', 'AI Active').select('id'));
     if (!moved?.length) return 'skipped';
     if (message) await deliver(db, channel, conversationId, lead.wa_id, message, 'ai');
-    await notify(db, s, lead.name, phone, `${lead.name} needs an agent`, reason, conversationId);
+    await notify(db, s, lead.name, phone, reason.startsWith('Agency prospect') ? `Agency prospect: ${lead.name}` : `${lead.name} needs an agent`, reason, conversationId);
     return 'handover';
   };
 
@@ -148,7 +148,8 @@ export async function respond(db: SupabaseClient, channel: Channel, conversation
     const listings = (must(await db.from('listings').select('*').eq('workspace_id', s.workspace_id).eq('status', 'available').limit(1000)) ?? []) as Listing[];
     const upcoming = must(await db.from('viewings').select('starts_at,lead_id').eq('workspace_id', s.workspace_id).eq('status', 'booked')
       .gte('starts_at', now.toISOString())) ?? [];
-    const slots = openSlots(s, upcoming.map(v => v.starts_at), now);
+    // Demo viewings are pretend, so they never fill a slot.
+    const slots = openSlots(s, s.demo_mode ? [] : upcoming.map(v => v.starts_at), now);
     const known = (lead.qualification ?? {}) as Qualification;
     const shownBefore = (known.shown_listing_ids ?? []).map(id => listings.find(l => l.id === id)).filter((l): l is Listing => !!l);
 
@@ -157,13 +158,14 @@ export async function respond(db: SupabaseClient, channel: Channel, conversation
     const matches = matchListings(q, listings);
 
     let booked: { title: string; when: string } | null = null;
+    const owner = a.intent === 'agency_owner';
     let slotGone = false;
     const listing = shownBefore.find(l => l.id === a.listing_id)
       ?? (a.intent === 'book_viewing' && shownBefore.length === 1 ? shownBefore[0] : undefined);
     if (!(await isLatest())) return 'superseded';
     if (a.intent === 'book_viewing' && listing && a.slot) {
       const id = must(await db.rpc('book_viewing', {
-        p_workspace: s.workspace_id, p_lead: lead.id, p_listing: listing.id, p_starts: a.slot, p_capacity: s.viewings_per_slot,
+        p_workspace: s.workspace_id, p_lead: lead.id, p_listing: listing.id, p_starts: a.slot, p_capacity: s.demo_mode ? 100_000 : s.viewings_per_slot,
       }));
       if (id) booked = { title: listing.title, when: formatSlot(a.slot, s.timezone) };
       else slotGone = true;
@@ -172,14 +174,21 @@ export async function respond(db: SupabaseClient, channel: Channel, conversation
     const showing = a.intent === 'book_viewing' ? (listing ? [listing] : shownBefore.length ? shownBefore : matches) : matches;
     q.shown_listing_ids = [...new Set([...showing.map(l => l.id), ...(q.shown_listing_ids ?? [])])].slice(0, 10);
     const hasViewing = !!booked || upcoming.some(v => v.lead_id === lead.id);
+    if (owner && a.company) q.company = a.company;
     const { score, temperature } = scoreLead(q, hasViewing);
     const autoName = lead.name === `+${lead.wa_id}`;
     must(await db.from('leads').update({
       qualification: q, score, temperature, ...(a.name && autoName ? { name: a.name } : {}),
       ...(booked ? { status: 'Viewing booked' } : {}),
+      ...(owner ? { status: 'Agency prospect', score: 100, temperature: 'hot' } : {}),
     }).eq('id', lead.id).select('id'));
     const leadName = a.name && autoName ? a.name : lead.name;
 
+    if (owner) {
+      const who = s.demo_contact ? `${s.demo_contact} from the Amira team` : 'someone from the Amira team';
+      return toHuman(`Agency prospect${a.company ? ` (${a.company})` : ''}: wants Amira for their own leads`,
+        `Glad you tried it. What you just saw is how I'd answer your own leads, using your listings. I'm passing you to ${who}, who will reply here.\n\nWhile you wait: roughly how many WhatsApp enquiries do you get a month?`);
+    }
     if (a.intent === 'human') {
       return toHuman('Asked for a person, a call, or something only an agent can answer', `Thanks${autoName ? '' : ` ${lead.name.split(' ')[0]}`}. I'm passing you to an agent at ${s.agency_name} now. They'll reply here.`);
     }
@@ -188,7 +197,9 @@ export async function respond(db: SupabaseClient, channel: Channel, conversation
     let reply: string;
     const firstReply = !turns.some(t => t.role === 'ai');
     if (booked) {
-      reply = `Your viewing is booked: ${booked.title}, ${booked.when}. An agent from ${s.agency_name} will meet you there. If you need to change the time, just tell me here.`;
+      reply = s.demo_mode
+        ? `Your viewing is booked: ${booked.title}, ${booked.when}.\n\n(This is a demo with sample listings, so nobody will be there. Run a property agency? Tell me and I'll connect you with our team.)`
+        : `Your viewing is booked: ${booked.title}, ${booked.when}. An agent from ${s.agency_name} will meet you there. If you need to change the time, just tell me here.`;
     } else {
       const ask = nextQuestion(q);
       const sample = slots.filter((_, i) => i % 3 === 0).slice(0, 4).map(x => formatSlot(x, s.timezone));
@@ -222,8 +233,9 @@ export async function respond(db: SupabaseClient, channel: Channel, conversation
       await toHuman(`WhatsApp did not accept the reply: ${sent.error}`, null);
       return 'failed';
     }
+    if (booked && s.demo_mode) return 'booked';
     if (booked) await notify(db, s, leadName, phone, `Viewing booked: ${leadName}`, `${booked.title}, ${booked.when}`, conversationId);
-    else if (temperature === 'hot' && lead.temperature !== 'hot') await notify(db, s, leadName, phone, `Hot lead: ${leadName}`, `Score ${score}. ${JSON.stringify({ ...q, shown_listing_ids: undefined })}`, conversationId);
+    else if (!s.demo_mode && temperature === 'hot' && lead.temperature !== 'hot') await notify(db, s, leadName, phone, `Hot lead: ${leadName}`, `Score ${score}. ${JSON.stringify({ ...q, shown_listing_ids: undefined })}`, conversationId);
     return booked ? 'booked' : 'replied';
   } catch (e) {
     console.error('[realestate] reply failed', e);

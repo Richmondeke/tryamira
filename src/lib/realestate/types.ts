@@ -12,6 +12,8 @@ export interface Qualification {
   payment_method?: 'cash' | 'mortgage' | 'installments';
   /** Listings already sent to this lead, so they can book one later. */
   shown_listing_ids?: string[];
+  /** Their agency's name, when an agency owner tries the demo number. */
+  company?: string;
 }
 
 export interface Listing {
@@ -41,6 +43,9 @@ export interface AgencySettings {
   notify_email: string | null;
   extra_instructions: string | null;
   ai_enabled: boolean;
+  /** This number sells Amira to agencies. Listings are samples and bookings are not real. */
+  demo_mode: boolean;
+  demo_contact: string | null;
 }
 
 export const DEFAULT_SETTINGS: Omit<AgencySettings, 'workspace_id'> = {
@@ -55,6 +60,8 @@ export const DEFAULT_SETTINGS: Omit<AgencySettings, 'workspace_id'> = {
   notify_email: null,
   extra_instructions: null,
   ai_enabled: true,
+  demo_mode: false,
+  demo_contact: null,
 };
 
 export interface ChatTurn {

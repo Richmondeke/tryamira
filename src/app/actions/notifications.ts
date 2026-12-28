@@ -1,6 +1,7 @@
 'use server';
 
-import { createClient } from '@/utils/supabase/server';
+import { createClient as createServiceClient } from '@supabase/supabase-js';
+import { currentUser } from '@/lib/guard';
 
 export interface BroadcastNotificationPayload {
   title: string;
@@ -11,7 +12,13 @@ export interface BroadcastNotificationPayload {
 }
 
 export async function sendBroadcastNotification(payload: BroadcastNotificationPayload) {
-  const supabase = await createClient();
+  const session = await currentUser();
+  if (!session?.isAdmin) return { success: false, error: 'Admins only.' };
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return { success: false, error: 'Supabase is not configured.' };
+  // Admins cannot read other workspaces through their own login, so send this as the server.
+  const supabase = createServiceClient(url, key, { auth: { persistSession: false } });
 
   const title = payload.title || 'Amira System Alert';
   const body = payload.body || 'New operational update from Amira.';

@@ -1,4 +1,4 @@
-import { executeComposioAction } from '@/app/actions/integrations';
+import { ownerEntityId, runComposioAs } from '@/lib/composio';
 
 export const ADMIN_NOTIFICATION_EMAIL = 'ekerichmond@gmail.com';
 
@@ -115,7 +115,7 @@ async function dispatchViaComposio(recipientEmail: string, subject: string, body
 
   if (apiKey) {
     try {
-      const result = await executeComposioAction('GMAIL_SEND_EMAIL', {
+      const result = await runComposioAs(ownerEntityId(), 'GMAIL_SEND_EMAIL', {
         recipient_email: recipientEmail,
         subject: subject,
         body: body

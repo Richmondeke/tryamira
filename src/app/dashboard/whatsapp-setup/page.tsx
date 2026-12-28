@@ -57,6 +57,8 @@ export default function SetupPage() {
           </div>
           <label className={`${css.field} ${css.wide}`}>Anything else Amira should know<textarea rows={3} value={s.extra_instructions ?? ''} onChange={e => set('extra_instructions', e.target.value)} placeholder="For example: inspection fee is ₦5,000. We do not handle land in Ibeju." /></label>
           <label className={`${css.row} ${css.wide}`}><input type="checkbox" checked={s.ai_enabled} onChange={e => set('ai_enabled', e.target.checked)} /> Amira replies automatically</label>
+          <label className={`${css.row} ${css.wide}`}><input type="checkbox" checked={s.demo_mode} onChange={e => set('demo_mode', e.target.checked)} /> This is a demo number for selling Amira to agencies</label>
+          {s.demo_mode && <label className={`${css.field} ${css.wide}`}>Who talks to interested agencies<input value={s.demo_contact ?? ''} onChange={e => set('demo_contact', e.target.value)} placeholder="Richmond" /></label>}
         </div>
         <div className={css.actions}><button className={`${css.btn} ${css.primary}`} disabled={busy}>Save</button></div>
       </form>

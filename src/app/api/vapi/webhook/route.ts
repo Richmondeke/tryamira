@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { secretMatches } from '@/lib/guard';
 import { createClient } from '@supabase/supabase-js';
 
 /**
@@ -7,6 +8,9 @@ import { createClient } from '@supabase/supabase-js';
  *   https://heyamira.com/api/vapi/webhook
  */
 export async function POST(req: NextRequest) {
+  if (!secretMatches(req.headers.get('x-vapi-secret'), process.env.VAPI_WEBHOOK_SECRET)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
   try {
     const body = await req.json();
     const { message } = body;

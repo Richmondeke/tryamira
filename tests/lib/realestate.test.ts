@@ -94,3 +94,11 @@ describe('CSV import', () => {
     expect(() => listingsFromCsv('title,area\nx,y')).toThrow('"purpose"');
   });
 });
+
+describe('sample listings', () => {
+  it('are clearly labelled and cover the ad: a 3-bed in Lekki', async () => {
+    const { SAMPLE_LISTINGS } = await import('@/lib/realestate/samples');
+    expect(SAMPLE_LISTINGS.every(l => l.title.startsWith('Sample: '))).toBe(true);
+    expect(SAMPLE_LISTINGS.filter(l => l.purpose === 'sale' && l.area.includes('Lekki') && l.bedrooms === 3).length).toBeGreaterThan(1);
+  });
+});

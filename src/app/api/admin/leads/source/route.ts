@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { currentUser } from '@/lib/guard';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -217,6 +218,7 @@ function analyzeLeadForAmira(lead: any): { score: number; pitch: string; risk: '
 }
 
 export async function POST(request: NextRequest) {
+  if (!(await currentUser())?.isAdmin) return NextResponse.json({ error: 'Admins only.' }, { status: 403 });
   try {
     const body = await request.json().catch(() => ({}));
     const {
